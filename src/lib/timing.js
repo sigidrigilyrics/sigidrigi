@@ -29,3 +29,27 @@ export function backingTrack(song, view) {
     ? song?.reference_url || song?.instrumental_url
     : song?.instrumental_url || song?.reference_url) || song?.audio_url || ''
 }
+
+// Zero in the legacy intro field means "not measured". A real timestamp of
+// zero is still valid in a line timing or a user's explicit vocal-start tap.
+export function vocalStart(song, track, override = null) {
+  if (Number.isFinite(override) && override >= 0) return override
+  const timings = song?.line_timings || []
+  if (timings[0]?.source_url && timings[0].source_url !== track) return null
+  const intro = Number(song?.intro)
+  if (Number.isFinite(intro) && intro > 0) return intro
+  const first = timings.find(t => !isLyricHeading(String(t.line || '')) &&
+    t.start_time != null && Number.isFinite(Number(t.start_time)) && Number(t.start_time) >= 0)
+  return first ? Number(first.start_time) : null
+}
+
+// Media position is the only clock: buffering cannot advance the lyrics.
+// On resume, anchor the current reading position to the remaining duration.
+export function scrollFraction(time, start, duration, anchor = null) {
+  if (start == null || !Number.isFinite(start) || !Number.isFinite(duration) || duration <= start) return 0
+  if (time <= start) return 0
+  const from = anchor && time >= anchor.time && anchor.time >= start ? anchor : { time: start, progress: 0 }
+  if (time >= duration) return 1
+  return Math.min(1, Math.max(0, from.progress +
+    (1 - from.progress) * (time - from.time) / (duration - from.time)))
+}

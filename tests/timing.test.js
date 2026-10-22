@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { activeLyricLine, completedTaps, backingTrack } from '../src/lib/timing.js'
+import { activeLyricLine, completedTaps, backingTrack, vocalStart, scrollFraction } from '../src/lib/timing.js'
 
 const lines = ['VERSE 1', 'First line', 'CHORUS', 'Repeat', 'VERSE 2', 'Another line', 'CHORUS', 'Repeat']
 const timings = [
@@ -37,4 +37,49 @@ test('sync and playback select the same recording and use consistent fallbacks',
   assert.equal(backingTrack(song, 'karaoke'), 'instrumental')
   assert.equal(backingTrack({ reference_url: 'reference' }, 'karaoke'), 'reference')
   assert.equal(backingTrack({ audio_url: 'audio' }, 'sheet'), 'audio')
+})
+
+test('an unmeasured song stays still even while the recording plays', () => {
+  const start = vocalStart({ intro: 0 }, 'video')
+  assert.equal(start, null)
+  assert.equal(scrollFraction(45, start, 180), 0)
+})
+
+test('a vocal-start tap waits through the intro and fits the remaining video', () => {
+  const start = vocalStart({}, 'video', 30)
+  assert.equal(scrollFraction(20, start, 210), 0)
+  assert.equal(scrollFraction(30, start, 210), 0)
+  assert.equal(scrollFraction(120, start, 210), 0.5)
+  assert.equal(scrollFraction(210, start, 210), 1)
+  assert.equal(scrollFraction(220, start, 210), 1)
+})
+
+test('saved vocal starts skip headings and do not apply to another recording', () => {
+  const song = { intro: 0, line_timings: [
+    { line: 'VERSE 1', start_time: 0, source_url: 'reference' },
+    { line: 'First sung line', start_time: 25 },
+  ] }
+  assert.equal(vocalStart(song, 'reference'), 25)
+  assert.equal(vocalStart(song, 'instrumental'), null)
+  assert.equal(vocalStart(song, 'instrumental', 12), 12)
+  assert.equal(vocalStart({ intro: 15 }, 'reference'), 15)
+  assert.equal(vocalStart({}, 'reference', 0), 0)
+})
+
+test('scroll waits for usable media duration instead of guessing a speed', () => {
+  for (const duration of [0, NaN, Infinity, 20]) {
+    assert.equal(scrollFraction(40, 20, duration), 0)
+  }
+})
+
+test('buffering does not advance the sheet and seeking back restores its position', () => {
+  assert.deepEqual([120, 120, 120, 30].map(t => scrollFraction(t, 30, 210)), [0.5, 0.5, 0.5, 0])
+})
+
+test('resuming from a manually chosen position does not jump and still ends with the video', () => {
+  const anchor = { time: 100, progress: 0.25 }
+  assert.equal(scrollFraction(100, 20, 200, anchor), 0.25)
+  assert.equal(scrollFraction(150, 20, 200, anchor), 0.625)
+  assert.equal(scrollFraction(200, 20, 200, anchor), 1)
+  assert.equal(scrollFraction(20, 20, 200, anchor), 0)
 })

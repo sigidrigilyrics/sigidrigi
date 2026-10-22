@@ -6,7 +6,7 @@ import { pushRecent } from '../lib/recent'
 import { getYouTubeId, loadYouTubeAPI } from '../lib/youtube'
 import { useMembership, canAccess, LOCK_CONTENT } from '../lib/membership'
 import LoadingScreen from '../components/LoadingScreen'
-import { activeLyricLine, backingTrack } from '../lib/timing'
+import { activeLyricLine, backingTrack, vocalStart, scrollFraction } from '../lib/timing'
 import { useAdUnlock } from '../lib/adUnlock'
 
 const isHeaderLine = (line) => /^(verse|chorus|bridge|outro|pre-?chorus|intro|hook|\[)/i.test(line.trim())
@@ -20,17 +20,19 @@ export default function SingMode() {
   const [isPlaying, setIsPlaying] = useState(false)
   const [bpm, setBpm] = useState(72)
   const [multiplier, setMultiplier] = useState(0.6)
-  const [currentLine, setCurrentLine] = useState(0)
+  const [currentLine, setCurrentLine] = useState(-1)
   const [audioError, setAudioError] = useState(false)
   const [ytFailed, setYtFailed] = useState(false)
   const [showControls, setShowControls] = useState(true)
   const [ytReady, setYtReady] = useState(false)
-  const [scrollStarted, setScrollStarted] = useState(false)
+  const [vocalOverride, setVocalOverride] = useState(null)
+  const [scrollPaused, setScrollPaused] = useState(false)
+  const scrollPausedRef = useRef(false)
+  const resumeAnchorRef = useRef(null)
+  const playbackTimeRef = useRef(0)
   // Two views: 'sheet' (Sigidrigi — plain lyric sheet for the jam circle, steady scroll)
   // and 'karaoke' (center-stage green active line). Sheet is the everyday default.
   const [view, setView] = useState(() => { try { return localStorage.getItem('sing_view') || 'sheet' } catch { return 'sheet' } })
-  // Fine-tune for measured songs: live bands drift from the recording's pace
-  const [pace, setPace] = useState(1)
   // Mute the backing track (the band takes over) — ref so onReady can re-apply it
   const [muted, setMuted] = useState(false)
   const mutedRef = useRef(false)
@@ -40,9 +42,7 @@ export default function SingMode() {
   const audioRef = useRef(null)
   const hideTimerRef = useRef(null)
   const ytPlayerRef = useRef(null)
-  const playStartRef = useRef(null)
   const elapsedRef = useRef(0)
-  const scrollStartedRef = useRef(false)
   const songRef = useRef(null)
   const { isMember, loading: membershipLoading } = useMembership()
   const { unlocked: adUnlocked } = useAdUnlock(id)
@@ -75,9 +75,32 @@ export default function SingMode() {
   // ORIGINAL (reference_url — the guide the band follows); Karaoke plays the
   // karaoke/instrumental track. Each falls back to the other when missing.
   const activeYtUrl = backingTrack(song, view)
-  const timingMismatch = !!song?.line_timings?.[0]?.source_url && song.line_timings[0].source_url !== activeYtUrl
   const ytId = getYouTubeId(activeYtUrl)
   const useYouTube = !!ytId && !ytFailed
+  const actualTrack = useYouTube ? activeYtUrl : song?.audio_url || activeYtUrl
+  const timingMismatch = !!song?.line_timings?.[0]?.source_url && song.line_timings[0].source_url !== actualTrack
+  const startTime = vocalStart(song, actualTrack, vocalOverride)
+
+  // A new song/recording must not inherit a previous track's start or scroll hold.
+  useEffect(() => {
+    // Synchronize playback state with a changed external media source.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsPlaying(false)
+    let savedStart = null
+    try {
+      const saved = localStorage.getItem(`vocal_start:${id}:${actualTrack}`)
+      if (saved != null && Number.isFinite(Number(saved)) && Number(saved) >= 0) savedStart = Number(saved)
+    } catch { /* storage unavailable: keep this session's tap in memory */ }
+    setVocalOverride(savedStart)
+    setScrollPaused(false)
+    scrollPausedRef.current = false
+    resumeAnchorRef.current = null
+    elapsedRef.current = 0
+    playbackTimeRef.current = 0
+    scrollPosRef.current = 0
+    setCurrentLine(-1)
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [id, actualTrack])
 
   // The hidden #yt-player div only mounts once the main UI renders (past the loading
   // gate below). If we create the player while <Loading> is still showing, it targets a
@@ -162,7 +185,7 @@ export default function SingMode() {
     const audio = audioRef.current
     if (!audio) return
     if (isPlaying) {
-      audio.play().catch(() => setAudioError(true))
+      audio.play().catch(() => { setAudioError(true); setIsPlaying(false) })
     } else {
       audio.pause()
     }
@@ -179,10 +202,8 @@ export default function SingMode() {
   useEffect(() => {
     if (!isPlaying) {
       if (rafRef.current) cancelAnimationFrame(rafRef.current)
-      playStartRef.current = null
       return
     }
-    if (!playStartRef.current) playStartRef.current = Date.now()
     const scrollSpeed = (bpm / 60) * lineHeight * 0.5 * multiplier
 
     let last = null
@@ -193,118 +214,74 @@ export default function SingMode() {
       elapsedRef.current += dt
 
       const original = songRef.current
-      const differentRecording = original?.line_timings?.[0]?.source_url && original.line_timings[0].source_url !== backingTrack(original, view)
+      const differentRecording = original?.line_timings?.[0]?.source_url && original.line_timings[0].source_url !== actualTrack
       const s = differentRecording ? { ...original, line_timings: [], intro: 0, sing_end: 0 } : original
-      const introSecs = s?.intro || 0
-      const hasIntro = introSecs > 0 || Number(s?.sing_end) > 3
 
       // Time source: YouTube → MP3 → BPM clock
       let t = elapsedRef.current
       let haveAudioTime = false
+      let duration = 0
       if (useYouTube) {
         const p = ytPlayerRef.current
         t = 0
-        if (p && p.getCurrentTime) { try { t = p.getCurrentTime() || 0; haveAudioTime = true } catch { t = 0 } }
+        if (p && p.getCurrentTime) {
+          try { t = p.getCurrentTime() || 0; duration = p.getDuration() || 0; haveAudioTime = true } catch { t = 0 }
+        }
       } else {
         const audio = audioRef.current
-        if (audio) { t = audio.currentTime || 0; haveAudioTime = true }
+        if (audio) { t = audio.currentTime || 0; duration = audio.duration; haveAudioTime = true }
       }
+      playbackTimeRef.current = t
       // Never advance lyrics on a wall clock while a real track is loading.
       if ((useYouTube || s?.audio_url) && !haveAudioTime) {
         rafRef.current = requestAnimationFrame(step)
         return
       }
 
-      const lineTimings = s?.line_timings
+      const lineTimings = vocalOverride == null ? s?.line_timings : null
       const hasLineTimings = lineTimings && Array.isArray(lineTimings) && lineTimings.length > 0
-
-      // Measured singing window — the exact-pace model: singing starts at `intro`,
-      // ends at `sing_end` (or, for YouTube songs, the track's own duration). Scroll
-      // runs linearly between the two; no BPM guessing.
-      let winS = 0, winE = 0
-      if (hasIntro) {
-        winS = introSecs
-        winE = Number(s?.sing_end) || 0
-        if (!(winE > winS) && useYouTube && ytPlayerRef.current?.getDuration) {
-          try { winE = ytPlayerRef.current.getDuration() || 0 } catch { winE = 0 }
-        }
-      }
-      const measured = winE > winS + 3
-      // The sheet view can also derive its window from full line timings
-      if (!measured && hasLineTimings) {
-        winS = lineTimings[0]?.start_time || 0
-        winE = lineTimings[lineTimings.length - 1]?.end_time || 0
-      }
-      const hasWindow = winE > winS + 3
-
-      // Timed song with no audio: drive the timeline from wall-clock since Play
-      if ((hasWindow || hasLineTimings) && !haveAudioTime && playStartRef.current) {
-        t = elapsedRef.current
-      }
-
       const el = scrollRef.current
-
-      if (hasLineTimings && el) {
+      const start = vocalStart(original, actualTrack, vocalOverride)
+      // An unmeasured intro never defaults to zero. A hold also leaves manual
+      // scrolling untouched until the reader explicitly resumes.
+      if (!el || scrollPausedRef.current || start == null) {
+        rafRef.current = requestAnimationFrame(step)
+        return
+      }
+      if (t < start) {
+        scrollPosRef.current = 0
+        el.scrollTop = 0
+        setCurrentLine(-1)
+      } else if (view === 'karaoke' && hasLineTimings && !resumeAnchorRef.current) {
         const activeLine = activeLyricLine(lineTimings, lines, t)
         const target = el.querySelector(`[data-lyric-line="${activeLine}"]`)
         const targetScroll = target ? Math.max(0, target.offsetTop - 180) : 0
         scrollPosRef.current = targetScroll
         el.scrollTop = targetScroll
         setCurrentLine(activeLine)
-      } else if (view === 'sheet' && hasWindow && el) {
-        // Sigidrigi sheet: scroll the whole sheet proportionally through the window.
-        // Uses real scrollHeight, so wrapped lines and natural spacing are fine.
-        const frac = Math.min(1, Math.max(0, ((t - winS) * pace) / (winE - winS)))
+      } else {
         const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
-        scrollPosRef.current = frac * maxScroll
-        el.scrollTop = scrollPosRef.current
-      } else if (view === 'karaoke' && measured && !hasLineTimings && t > 0 && el) {
-        // Measured karaoke WITHOUT per-line data: steady average pace across the
-        // line stack. Songs that have been line-by-line synced skip this branch —
-        // their exact timestamps (below) always beat the average model, which
-        // drifted through breaks and, when sing_end was empty, stretched the
-        // window to the full video length (outro included).
-        const maxScroll = Math.max(0, (lines.length - 1) * lineHeight)
-        const speed = (maxScroll / (winE - winS)) * pace
-        scrollPosRef.current = Math.min(maxScroll, Math.max(0, (t - winS) * speed))
-        el.scrollTop = scrollPosRef.current
-        let line = Math.floor(scrollPosRef.current / lineHeight)
-        while (line < lines.length && isHeaderLine(lines[line])) line++
-        setCurrentLine(line)
-      } else if (t > 0 && (haveAudioTime || hasIntro)) {
-        // Audio-backed: lock to audio time with intro offset
-        scrollPosRef.current = Math.max(0, (t - introSecs) * scrollSpeed)
-        if (scrollRef.current) {
-          scrollRef.current.scrollTop = scrollPosRef.current
-          let line = Math.floor(scrollPosRef.current / lineHeight)
-          while (line < lines.length && isHeaderLine(lines[line])) line++
-          setCurrentLine(line)
+        if (haveAudioTime) {
+          // Wait for real metadata instead of guessing a BPM while it loads.
+          if (Number.isFinite(duration) && duration > start) {
+            scrollPosRef.current = scrollFraction(t, start, duration, resumeAnchorRef.current) * maxScroll
+            el.scrollTop = scrollPosRef.current
+          }
+        } else {
+          // No recording: manual band practice retains its adjustable speed.
+          scrollPosRef.current = Math.min(maxScroll, scrollPosRef.current + scrollSpeed * dt)
+          el.scrollTop = scrollPosRef.current
         }
-      } else if (hasIntro && !haveAudioTime) {
-        // BPM + intro set: use wall-clock elapsed to count down intro then scroll
-        const elapsed = elapsedRef.current
-        scrollPosRef.current = Math.max(0, (elapsed - introSecs) * scrollSpeed)
-        if (scrollRef.current) {
-          scrollRef.current.scrollTop = scrollPosRef.current
-          let line = Math.floor(scrollPosRef.current / lineHeight)
-          while (line < lines.length && isHeaderLine(lines[line])) line++
-          setCurrentLine(line)
-        }
-      } else if (scrollStartedRef.current && !haveAudioTime) {
-        // BPM + no intro: accumulate dt only after user taps Start scroll
-        scrollPosRef.current += scrollSpeed * dt
-        if (scrollRef.current) {
-          scrollRef.current.scrollTop = scrollPosRef.current
-          let line = Math.floor(scrollPosRef.current / lineHeight)
-          while (line < lines.length && isHeaderLine(lines[line])) line++
-          setCurrentLine(line)
-        }
+        const nodes = [...el.querySelectorAll('[data-lyric-line]')]
+        const active = nodes.filter(node => node.offsetTop <= el.scrollTop + 180 &&
+          !isHeaderLine(lines[Number(node.dataset.lyricLine)]))
+        setCurrentLine(active.length ? Number(active[active.length - 1].dataset.lyricLine) : -1)
       }
       rafRef.current = requestAnimationFrame(step)
     }
     rafRef.current = requestAnimationFrame(step)
     return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current) }
-  }, [isPlaying, bpm, multiplier, pace, useYouTube, view, lines])
+  }, [isPlaying, bpm, multiplier, useYouTube, view, lines, actualTrack, vocalOverride])
 
   // Auto-hide controls when playing, show when paused or tapped
   useEffect(() => {
@@ -326,8 +303,33 @@ export default function SingMode() {
   }
 
   function handleScrollStart() {
-    scrollStartedRef.current = true
-    setScrollStarted(true)
+    setVocalOverride(playbackTimeRef.current)
+    try {
+      localStorage.setItem(`vocal_start:${id}:${actualTrack}`, String(playbackTimeRef.current))
+    } catch { /* the session still works without storage */ }
+    resumeAnchorRef.current = null
+    scrollPausedRef.current = false
+    setScrollPaused(false)
+    scrollPosRef.current = 0
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }
+
+  function holdScroll() {
+    scrollPausedRef.current = true
+    setScrollPaused(true)
+  }
+
+  function toggleScroll() {
+    if (!scrollPausedRef.current) { holdScroll(); return }
+    const el = scrollRef.current
+    const maxScroll = el ? Math.max(0, el.scrollHeight - el.clientHeight) : 0
+    scrollPosRef.current = el?.scrollTop || 0
+    resumeAnchorRef.current = {
+      time: playbackTimeRef.current,
+      progress: maxScroll > 0 ? scrollPosRef.current / maxScroll : 0,
+    }
+    scrollPausedRef.current = false
+    setScrollPaused(false)
   }
 
   function toggleView() {
@@ -352,10 +354,11 @@ export default function SingMode() {
   function handleRestart() {
     elapsedRef.current = 0
     scrollPosRef.current = 0
-    setCurrentLine(0)
-    playStartRef.current = isPlaying ? Date.now() : null
-    scrollStartedRef.current = false
-    setScrollStarted(false)
+    playbackTimeRef.current = 0
+    setCurrentLine(-1)
+    resumeAnchorRef.current = null
+    scrollPausedRef.current = false
+    setScrollPaused(false)
     if (scrollRef.current) scrollRef.current.scrollTop = 0
     if (useYouTube && ytPlayerRef.current) {
       try { ytPlayerRef.current.seekTo(0); if (isPlaying) ytPlayerRef.current.playVideo() } catch { /* not ready */ }
@@ -368,6 +371,7 @@ export default function SingMode() {
   // Nudge the song forward/back by a few seconds (the RAF loop re-derives the
   // scroll position from the time source, so the lyrics follow automatically).
   function handleSkip(seconds) {
+    resumeAnchorRef.current = null
     if (useYouTube && ytPlayerRef.current) {
       try {
         const t = Math.max(0, (ytPlayerRef.current.getCurrentTime() || 0) + seconds)
@@ -377,8 +381,6 @@ export default function SingMode() {
       audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime + seconds)
     } else {
       // BPM-only mode: shifting the start time changes elapsed time
-      scrollStartedRef.current = true
-      setScrollStarted(true)
       elapsedRef.current = Math.max(0, elapsedRef.current + seconds)
     }
   }
@@ -401,8 +403,7 @@ export default function SingMode() {
   }
 
   // Measured timing available → Pace fine-tune replaces the BPM guess controls
-  const isMeasured = ((song.intro || 0) > 0 || Number(song.sing_end) > 3) &&
-    ((Number(song.sing_end) || 0) > (song.intro || 0) + 3 || (useYouTube && ytReady))
+  const hasRecording = useYouTube || hasAudio
 
   return (
     <div onClick={handleScreenTap} style={{ background: '#070707', height: '100vh', position: 'relative', overflow: 'hidden' }}>
@@ -469,7 +470,8 @@ export default function SingMode() {
 
       {/* Lyrics scroll */}
       <div ref={scrollRef}
-        style={{ position: 'absolute', inset: 0, overflowY: 'hidden', padding: '20px 20px 20px', textAlign: 'center' }}>
+        onPointerDown={holdScroll} onWheel={holdScroll}
+        style={{ position: 'absolute', inset: 0, overflowY: 'auto', padding: '20px 20px 20px', textAlign: 'center', touchAction: 'pan-y' }}>
         <div style={{ height: 180 }} />
         {lines.map((line, i) => {
           const isCurrent = i === currentLine
@@ -523,12 +525,12 @@ export default function SingMode() {
             with a fixed 200px tail, scrollTop clamps a screenful early and the
             final verse freezes half-hidden behind the controls dock. The sheet
             keeps a short tail so the song ends with lyrics still on screen. */}
-        <div style={{ height: view === 'sheet' ? 200 : 'calc(100vh - 232px)' }} />
+        <div style={{ height: view === 'sheet' ? 300 : 'calc(100vh - 232px)' }} />
       </div>
 
       {/* Tap to start scroll — shown when playing, no intro/timings set, scroll not yet started */}
-      {isPlaying && !(song?.intro > 0) && !(song?.line_timings?.length > 0) && !scrollStarted && (
-        <div style={{ position: 'absolute', bottom: 180, left: 0, right: 0, zIndex: 30, display: 'flex', justifyContent: 'center' }}>
+      {isPlaying && startTime == null && (
+        <div style={{ position: 'absolute', bottom: 260, left: 0, right: 0, zIndex: 30, display: 'flex', justifyContent: 'center' }}>
           <button onClick={e => { e.stopPropagation(); handleScrollStart() }}
             style={{ background: 'var(--accent)', border: 'none', borderRadius: 999, color: '#000', fontWeight: 800, fontSize: 15, padding: '14px 32px', cursor: 'pointer', boxShadow: '0 8px 28px rgba(0,229,160,0.5)', animation: 'pulse 1.2s ease-in-out infinite', letterSpacing: '0.04em' }}>
             ▶ TAP WHEN SINGING STARTS
@@ -537,23 +539,20 @@ export default function SingMode() {
       )}
 
       {/* Control dock */}
-      <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 20, background: 'linear-gradient(to top, rgba(7,7,7,0.98) 70%, transparent)', padding: '30px 20px 36px', opacity: showControls ? 1 : 0, transition: 'opacity 0.4s ease', pointerEvents: showControls ? 'auto' : 'none' }}>
+      <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 20, background: 'linear-gradient(to top, rgba(7,7,7,0.98) 70%, transparent)', padding: '30px 20px 36px' }}>
         {/* Timing row: exact-pace slider for measured songs, BPM guess controls otherwise */}
-        {isMeasured ? (
+        {hasRecording ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 14 }}>
             <div style={{ background: 'rgba(0,229,160,0.1)', border: '1px solid rgba(0,229,160,0.35)', borderRadius: 12, padding: '10px 14px' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--accent)', fontSize: 11, fontWeight: 800, letterSpacing: '0.06em' }}>
-                <Timer size={13} /> EXACT TIMING
+                <Timer size={13} /> VIDEO PACE
               </span>
             </div>
             <div style={{ flex: 1 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text2)' }}>Pace</span>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)' }}>{pace.toFixed(2)}×</span>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text2)' }}>{startTime == null ? 'Waiting for singing to start' : `Singing starts at ${startTime.toFixed(1)}s`}</span>
               </div>
-              <input type="range" min="0.5" max="1.5" step="0.05" value={pace}
-                onChange={e => setPace(parseFloat(e.target.value))}
-                style={{ accentColor: 'var(--accent)' }} />
+              <span style={{ fontSize: 11, color: 'var(--text2)' }}>Scroll fits the remaining track.</span>
             </div>
           </div>
         ) : (
@@ -577,6 +576,17 @@ export default function SingMode() {
           </div>
         </div>
         )}
+
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 12 }}>
+          <button onClick={toggleScroll} aria-pressed={scrollPaused}
+            style={{ background: 'var(--bg2)', color: 'var(--text)', border: '1px solid var(--accent)', borderRadius: 10, padding: '10px 14px' }}>
+            {scrollPaused ? 'Resume scroll' : 'Pause scroll'}
+          </button>
+          {isPlaying && startTime != null && <button onClick={handleScrollStart}
+            style={{ background: 'var(--bg2)', color: 'var(--text)', border: '1px solid var(--text2)', borderRadius: 10, padding: '10px 14px' }}>
+            Singing starts now
+          </button>}
+        </div>
 
         {/* Audio error */}
         {timingMismatch && <p style={{ fontSize: 12, color: 'var(--gold)', textAlign: 'center' }}>Saved timing belongs to the other recording. Sync this version for accurate lyrics.</p>}
