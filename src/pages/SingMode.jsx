@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { X, SkipBack, Play, Pause, SkipForward, Minus, Plus, Music, Timer, Volume2, VolumeX } from 'lucide-react'
+import { X, SkipBack, Play, Pause, SkipForward, Minus, Plus, Music, Volume2, VolumeX } from 'lucide-react'
 import { loadSong, findCachedSong, getCachedCatalog, loadCatalog } from '../lib/songs'
 import { pushRecent } from '../lib/recent'
 import { getYouTubeId, loadYouTubeAPI } from '../lib/youtube'
@@ -78,7 +78,6 @@ export default function SingMode() {
   const ytId = getYouTubeId(activeYtUrl)
   const useYouTube = !!ytId && !ytFailed
   const actualTrack = useYouTube ? activeYtUrl : song?.audio_url || activeYtUrl
-  const timingMismatch = !!song?.line_timings?.[0]?.source_url && song.line_timings[0].source_url !== actualTrack
   const startTime = vocalStart(song, actualTrack, vocalOverride)
 
   // A new song/recording must not inherit a previous track's start or scroll hold.
@@ -341,14 +340,12 @@ export default function SingMode() {
   }
 
   function toggleMute() {
-    setMuted(m => {
-      const next = !m
-      mutedRef.current = next
-      const p = ytPlayerRef.current
-      try { next ? p?.mute?.() : p?.unMute?.() } catch { /* not ready */ }
-      if (audioRef.current) audioRef.current.muted = next
-      return next
-    })
+    const next = !muted
+    mutedRef.current = next
+    const p = ytPlayerRef.current
+    try { next ? p?.mute?.() : p?.unMute?.() } catch { /* not ready */ }
+    if (audioRef.current) audioRef.current.muted = next
+    setMuted(next)
   }
 
   function handleRestart() {
@@ -409,7 +406,7 @@ export default function SingMode() {
     <div onClick={handleScreenTap} style={{ background: '#070707', height: '100vh', position: 'relative', overflow: 'hidden' }}>
       {/* Hidden audio element — plays MP3 instrumental in sync with scroll (when no YouTube) */}
       {!useYouTube && hasAudio && (
-        <audio key={activeAudioUrl} ref={audioRef} src={activeAudioUrl}
+        <audio key={activeAudioUrl} ref={audioRef} src={activeAudioUrl} muted={muted}
           onEnded={() => setIsPlaying(false)} onError={() => { setAudioError(true); setIsPlaying(false) }} preload="auto" />
       )}
 
@@ -452,9 +449,6 @@ export default function SingMode() {
           <button onClick={e => { e.stopPropagation(); toggleView() }} title="Switch view"
             style={{ background: view === 'sheet' ? 'rgba(0,229,160,0.14)' : 'rgba(255,255,255,0.08)', border: `1px solid ${view === 'sheet' ? 'rgba(0,229,160,0.5)' : 'rgba(255,255,255,0.18)'}`, borderRadius: 999, color: view === 'sheet' ? 'var(--accent)' : 'var(--text2)', fontSize: 10, fontWeight: 800, letterSpacing: '0.06em', padding: '5px 11px', cursor: 'pointer' }}>
             {view === 'sheet' ? 'SIGIDRIGI' : 'KARAOKE'}
-          </button>
-          <button onClick={() => nav(`/tap-sync/${id}`)} title="Tap-sync timing" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text2)', display: 'flex', alignItems: 'center' }}>
-            <Timer size={18} />
           </button>
         </div>
       </div>
@@ -540,22 +534,8 @@ export default function SingMode() {
 
       {/* Control dock */}
       <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 20, background: 'linear-gradient(to top, rgba(7,7,7,0.98) 70%, transparent)', padding: '30px 20px 36px' }}>
-        {/* Timing row: exact-pace slider for measured songs, BPM guess controls otherwise */}
-        {hasRecording ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 14 }}>
-            <div style={{ background: 'rgba(0,229,160,0.1)', border: '1px solid rgba(0,229,160,0.35)', borderRadius: 12, padding: '10px 14px' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--accent)', fontSize: 11, fontWeight: 800, letterSpacing: '0.06em' }}>
-                <Timer size={13} /> VIDEO PACE
-              </span>
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text2)' }}>{startTime == null ? 'Waiting for singing to start' : `Singing starts at ${startTime.toFixed(1)}s`}</span>
-              </div>
-              <span style={{ fontSize: 11, color: 'var(--text2)' }}>Scroll fits the remaining track.</span>
-            </div>
-          </div>
-        ) : (
+        {/* Manual speed is only needed when there is no recording. */}
+        {!hasRecording && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 14 }}>
           <div style={{ background: 'var(--bg2)', borderRadius: 12, padding: '10px 14px', minWidth: 80 }}>
             <span className="font-playfair" style={{ color: 'var(--gold)', fontSize: 26, fontWeight: 700, display: 'block', lineHeight: 1 }}>{bpm}</span>
@@ -589,13 +569,12 @@ export default function SingMode() {
         </div>
 
         {/* Audio error */}
-        {timingMismatch && <p style={{ fontSize: 12, color: 'var(--gold)', textAlign: 'center' }}>Saved timing belongs to the other recording. Sync this version for accurate lyrics.</p>}
         {audioError && (
           <p style={{ fontSize: 11, color: 'var(--danger)', textAlign: 'center', marginBottom: 10 }}>Could not load instrumental</p>
         )}
 
         {/* Transport */}
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 24 }}>
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <button onClick={handleRestart} aria-label="Restart"
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text2)' }}>
             <SkipBack size={24} />
@@ -609,9 +588,11 @@ export default function SingMode() {
             <SkipForward size={24} />
           </button>
           {(useYouTube || hasAudio) && (
-            <button onClick={toggleMute} aria-label={muted ? 'Unmute track' : 'Mute track'}
-              style={{ background: muted ? 'rgba(255,107,107,0.12)' : 'none', border: muted ? '1px solid rgba(255,107,107,0.4)' : 'none', borderRadius: 10, padding: muted ? '5px 7px' : 0, cursor: 'pointer', color: muted ? 'var(--danger)' : 'var(--text2)', display: 'flex', alignItems: 'center' }}>
-              {muted ? <VolumeX size={22} /> : <Volume2 size={22} />}
+            <button onClick={toggleMute} aria-pressed={muted}
+              aria-label={muted ? 'Unmute music' : 'Mute music'}
+              style={{ background: muted ? 'rgba(0,229,160,0.12)' : 'var(--bg2)', border: '1px solid var(--text3)', borderRadius: 10, padding: '10px 12px', cursor: 'pointer', color: muted ? 'var(--accent)' : 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+              <span>{muted ? 'Unmute music' : 'Mute music'}</span>
             </button>
           )}
         </div>

@@ -155,7 +155,7 @@ function SongFormSheet({ song, onClose, onSaved }) {
             </div>
             <input style={inputStyle} value={form.category || ''} onChange={e => setForm(f => ({ ...f, category: e.target.value }))} placeholder="or type a custom category" />
           </div>
-          {[['Province', 'province'], ['Source', 'source'], ['Reference URL (artist video — visible)', 'reference_url'], ['Instrumental (YouTube — hidden in Sing Mode)', 'instrumental_url'], ['Artist Social Link (Instagram, Facebook, TikTok…)', 'social_url'], ['Intro (seconds)', 'intro']].map(([label, field]) => (
+          {[['Province', 'province'], ['Source', 'source'], ['Reference URL (artist video — visible)', 'reference_url'], ['Karaoke music URL (YouTube instrumental)', 'instrumental_url'], ['Artist Social Link (Instagram, Facebook, TikTok…)', 'social_url'], ['Intro (seconds)', 'intro']].map(([label, field]) => (
             <div key={field}>
               <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--text3)', marginBottom: 4 }}>{label}</p>
               <input style={inputStyle} value={form[field] || ''} onChange={e => setForm(f => ({ ...f, [field]: e.target.value }))} />
