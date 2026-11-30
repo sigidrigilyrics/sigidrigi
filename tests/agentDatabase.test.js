@@ -59,6 +59,7 @@ before(async () => {
   `)
   await db.exec(await readFile(new URL('../supabase/migrations/202611300000_editor_access.sql', import.meta.url), 'utf8'))
   await db.exec(await readFile(new URL('../supabase/migrations/202611300001_agent_jobs.sql', import.meta.url), 'utf8'))
+  await db.exec(await readFile(new URL('../supabase/migrations/202611300002_manual_review.sql', import.meta.url), 'utf8'))
 })
 beforeEach(async () => {
   await db.exec('reset role; truncate public.agent_job_attempts, public.agent_job_events, public.agent_jobs, public.songs, storage.objects cascade')
@@ -67,6 +68,35 @@ beforeEach(async () => {
   await as('authenticated')
 })
 after(async () => { await db?.close() })
+
+test('manual requests resume ten songs, preserve fixes and never repeat songs in the next batch', async () => {
+  await db.exec('reset role')
+  for (let n = 0; n < 22; n++) await db.query('insert into public.songs(title,lyrics) values($1,$2)', [`Song ${n}`, 'Lyrics'])
+  await as('authenticated')
+  const request = async fresh => (await db.query('select public.manual_review_batch($1) as batch', [fresh])).rows[0].batch
+  assert.equal((await request(false)).items.length, 0)
+  const first = await request(true)
+  assert.equal(first.items.length, 10)
+  assert.equal((await request(true)).batch_id, first.batch_id)
+  await assert.rejects(db.query('select public.save_manual_review($1,$2,$3)', [first.items[0].song.id, 'needs_fix', '']), /Describe/)
+  for (const [i, item] of first.items.entries()) await db.query('select public.save_manual_review($1,$2,$3)', [item.song.id, i ? 'okay' : 'needs_fix', i ? '' : 'Wrong video'])
+  const second = await request(true)
+  assert.equal(second.items.length, 10)
+  assert.equal(second.fixes.length, 1)
+  assert.ok(second.items.every(item => !first.items.some(old => old.song.id === item.song.id)))
+  for (const item of second.items) await db.query('select public.save_manual_review($1,$2,$3)', [item.song.id, 'okay', ''])
+  const last = await request(true)
+  assert.equal(last.items.length, 3)
+  for (const item of last.items) await db.query('select public.save_manual_review($1,$2,$3)', [item.song.id, 'okay', ''])
+  assert.equal((await request(true)).items.length, 0)
+  assert.equal((await request(true)).remaining, 0)
+  await as('authenticated', visitor)
+  assert.equal((await db.query('select * from public.song_manual_reviews')).rows.length, 0)
+  await assert.rejects(request(true), /Editor access/)
+  await assert.rejects(db.query('select public.save_manual_review($1,$2,$3)', [first.items[0].song.id, 'okay', '']), /Editor access/)
+  await db.exec('reset role')
+  assert.equal((await db.query('select lyrics from public.songs where id=$1', [songId])).rows[0].lyrics, 'Original lyrics')
+})
 
 test('public song reads remain available but visitors cannot write songs or grant themselves editor access', async () => {
   await as('anon', visitor)

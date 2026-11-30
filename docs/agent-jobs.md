@@ -4,6 +4,12 @@ The local implementation adds **Admin → Agent Jobs** (`/admin/agents`). It is 
 
 ## Tasks and review
 
+### Manual batches (no AI)
+
+**Check 10 songs** at the top of Agent Jobs assigns up to ten songs on request, alphabetically, with saved per-editor progress. An unfinished batch resumes rather than assigning duplicate work. Review the title, lyrics, reference, karaoke/audio links and timing; mark each **Checked**, **Needs fixing** (notes required), or save notes to check later. The next batch excludes previously assigned songs. The final batch can contain fewer than ten. Flagged songs remain on a separate fixes list until explicitly rechecked. Editing links uses the existing Admin editor in a new tab. No songs are changed by the review status itself, no scheduled job runs, and no AI key is needed.
+
+Migration `202611300002_manual_review.sql` adds the per-editor queue and guarded RPCs. It depends on the two migrations above. Review records are removed when their song is deleted. Progress is personal to each editor, not shared team assignment.
+
 - **Songbook photo:** upload one JPG/PNG/WebP page (20 MB maximum). The worker drafts a title and lyrics, preserving Fijian spelling and verse labels. Compare against the original photo, edit, then approve to create one song. Approval is transactional and repeat clicks do not create duplicates.
 - **Singing start:** select an existing song and one of its linked recordings, then upload matching audio from the beginning (20 MB maximum). The worker suggests the first detected voice. This is not reliable singing classification: spoken introductions, instrumental tracks and transcription errors require human review. Listen, correct the timestamp, then approve. Only that recording's `vocal_starts` entry changes; existing lyrics and legacy timing remain untouched. Already timed recordings are rejected and should use the existing timing editor.
 - **Catalogue check:** a deterministic, read-only check of existing songs for missing fields and possible duplicate titles. It makes no AI request and does not edit songs.

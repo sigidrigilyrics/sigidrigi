@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { JOB_LABELS, STATUS_LABELS, INPUT_BUCKET, agentRpc, agentError, validateAgentInput } from '../lib/agentJobs'
 import { loadCatalog } from '../lib/songs'
 import './AgentJobs.css'
+import ManualSongReview from './ManualSongReview'
 
 const when = value => value ? new Date(value).toLocaleString() : '—'
 
@@ -223,6 +224,7 @@ export default function AgentJobs() {
 
   return <main className="agent-jobs">
     <Link to="/admin">← Admin</Link><h1>Agent Jobs</h1>
+    <ManualSongReview />
     <p>Your assistants prepare drafts. You review and approve before anything changes in the songbook.</p>
     <p className="agent-muted">Worker last checked: {when(worker)}. {workerStale && 'Worker has not checked recently. Jobs remain safely queued until it runs.'}</p>
     {error && <p role="alert" className="agent-error">{error}</p>}{notice && <p role="status">{notice}</p>}

@@ -561,6 +561,12 @@ export default function Admin() {
       supabase.from('admins').select('*').order('name'),
     ])
     setSongs(s || [])
+    const requestedReview = new URLSearchParams(window.location.search).get('reviewSong')
+    if (requestedReview) {
+      const requestedSong = (s || []).find(song => song.id === requestedReview)
+      if (requestedSong) { setEditSong(requestedSong); setShowForm(true); setTab('songs') }
+      nav('/admin', { replace: true })
+    }
     setMembers(m || [])
     setUnverified(u || [])
     setEditors(e || [])
