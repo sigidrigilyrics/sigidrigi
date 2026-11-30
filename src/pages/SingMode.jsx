@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { X, SkipBack, Play, Pause, SkipForward, Minus, Plus, Music, Volume2, VolumeX } from 'lucide-react'
+import { X, SkipBack, Play, Pause, SkipForward, Music, Volume2, VolumeX } from 'lucide-react'
 import { loadSong, findCachedSong, getCachedCatalog, loadCatalog } from '../lib/songs'
 import { pushRecent } from '../lib/recent'
 import { getYouTubeId, loadYouTubeAPI } from '../lib/youtube'
@@ -425,18 +425,18 @@ export default function SingMode() {
 
       {/* Always visible, interactive video. Never fades with the transport controls. */}
       {useYouTube && (
-        <div style={{ position: 'relative', order: 1, height: 200, flexShrink: 0, zIndex: 10, background: '#000' }}>
+        <div style={{ position: 'relative', order: 0, height: 200, flexShrink: 0, zIndex: 10, background: '#000' }}>
           <div id="yt-player" />
         </div>
       )}
 
       {/* Header */}
-      <div style={{ position: 'relative', order: 0, flexShrink: 0, zIndex: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 16px', background: 'linear-gradient(to bottom, rgba(7,7,7,0.9), transparent)', opacity: showControls ? 1 : 0, transition: 'opacity 0.4s ease', pointerEvents: showControls ? 'auto' : 'none' }}>
+      <div style={{ position: 'relative', order: 1, flexShrink: 0, zIndex: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 12px', minHeight: 40, background: 'linear-gradient(to bottom, rgba(7,7,7,0.9), transparent)', opacity: showControls ? 1 : 0, transition: 'opacity 0.4s ease', pointerEvents: showControls ? 'auto' : 'none' }}>
         <button onClick={() => nav(-1)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text2)', display: 'flex', alignItems: 'center', gap: 6 }}>
           <X size={20} />
         </button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="font-playfair" style={{ fontSize: 18, fontWeight: 600 }}>{song.title}</span>
+          <span className="font-playfair" style={{ fontSize: 15, fontWeight: 600 }}>{song.title}</span>
           {(useYouTube || hasAudio) && !audioError && (() => {
             const c = 'var(--accent)'
             const label = useYouTube ? 'MUSIC' : 'AUDIO'
@@ -468,7 +468,7 @@ export default function SingMode() {
 
       {/* Key — ALWAYS visible (independent of the auto-hiding controls) so the band never guesses */}
       {song.song_key && (
-        <div style={{ position: 'absolute', top: useYouTube ? 270 : 75, right: 16, zIndex: 5, pointerEvents: 'none' }}>
+        <div style={{ position: 'absolute', top: useYouTube ? 246 : 46, right: 16, zIndex: 5, pointerEvents: 'none' }}>
           <span style={{ background: 'rgba(7,7,7,0.8)', border: '1px solid rgba(255,184,0,0.55)', borderRadius: 999, color: 'var(--gold)', fontSize: 12.5, fontWeight: 800, letterSpacing: '0.06em', padding: '6px 14px' }}>
             KEY {song.song_key}
           </span>
@@ -478,8 +478,8 @@ export default function SingMode() {
       {/* Lyrics scroll */}
       <div ref={scrollRef}
         onPointerDown={holdScroll} onWheel={holdScroll}
-        style={{ position: 'relative', order: 2, flex: 1, minHeight: 0, overflowY: 'auto', padding: '20px', textAlign: 'center', touchAction: 'pan-y' }}>
-        <div style={{ height: useYouTube ? 25 : 60 }} />
+        style={{ position: 'relative', order: 2, flex: 1, minHeight: 0, overflowY: 'auto', padding: '8px 16px', textAlign: 'center', touchAction: 'pan-y' }}>
+        <div style={{ height: song.song_key ? 24 : 0 }} />
         {lines.map((line, i) => {
           const isCurrent = i === currentLine
           const isNext = i === currentLine + 1
@@ -497,7 +497,7 @@ export default function SingMode() {
             )
             return (
               <p key={i} data-lyric-line={i} className="font-playfair" style={{
-                fontSize: 19, lineHeight: 1.75, marginBottom: 2,
+                fontSize: 19, lineHeight: 1.55, marginBottom: 2,
                 color: chorusFlags[i] ? 'rgba(127,240,200,0.95)' : 'rgba(255,255,255,0.92)',
                 fontStyle: chorusFlags[i] ? 'italic' : 'normal',
               }}>{line}</p>
@@ -537,72 +537,67 @@ export default function SingMode() {
 
       {/* Tap to start scroll — shown when playing, no intro/timings set, scroll not yet started */}
       {isPlaying && startTime == null && (
-        <div style={{ position: 'absolute', bottom: 260, left: 0, right: 0, zIndex: 30, display: 'flex', justifyContent: 'center' }}>
+        <div style={{ position: 'absolute', bottom: 165, left: 0, right: 0, zIndex: 30, display: 'flex', justifyContent: 'center' }}>
           <button onClick={e => { e.stopPropagation(); handleScrollStart() }}
-            style={{ background: 'var(--accent)', border: 'none', borderRadius: 999, color: '#000', fontWeight: 800, fontSize: 15, padding: '14px 32px', cursor: 'pointer', boxShadow: '0 8px 28px rgba(0,229,160,0.5)', animation: 'pulse 1.2s ease-in-out infinite', letterSpacing: '0.04em' }}>
+            style={{ background: 'var(--accent)', border: 'none', borderRadius: 999, color: '#000', fontWeight: 800, fontSize: 13, padding: '10px 18px', cursor: 'pointer', boxShadow: '0 8px 28px rgba(0,229,160,0.5)', animation: 'pulse 1.2s ease-in-out infinite', letterSpacing: '0.04em' }}>
             ▶ TAP WHEN SINGING STARTS
           </button>
         </div>
       )}
 
-      {/* Control dock */}
-      <div style={{ position: 'relative', order: 3, flexShrink: 0, zIndex: 20, background: 'linear-gradient(to top, rgba(7,7,7,0.98) 70%, transparent)', padding: '12px 16px 16px' }}>
-        <div style={{ textAlign: 'center', marginBottom: 10 }}>
+      {!showControls && !scrollPaused && <button onClick={e => { e.stopPropagation(); handleScreenTap() }} aria-label="Show controls"
+        style={{ position: 'absolute', bottom: 8, right: 12, zIndex: 20, background: 'rgba(7,7,7,0.8)', color: 'var(--text2)', border: '1px solid var(--text3)', borderRadius: 16, padding: '8px 12px', fontSize: 12 }}>Controls</button>}
+
+      {/* Control dock overlays the lyrics, so hiding it never changes scroll timing. */}
+      <div hidden={!showControls && !scrollPaused} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 20, background: 'linear-gradient(to top, rgba(7,7,7,0.98) 70%, transparent)', padding: '8px 12px max(8px, env(safe-area-inset-bottom))' }}>
+        <div style={{ textAlign: 'center', marginBottom: 6 }}>
           <button disabled={guitarMode && !getYouTubeId(activeYtUrl) && !song.audio_url}
             onClick={() => { setIsPlaying(false); setGuitarMode(value => !value) }}
             style={{ background: 'var(--bg2)', color: 'var(--accent)', border: '1px solid var(--accent)', borderRadius: 10, padding: '8px 14px' }}>
             {guitarMode ? (getYouTubeId(activeYtUrl) || song.audio_url ? 'Play recording' : 'No recording available') : 'Guitar only — no recording'}
           </button>
-          {guitarMode && <p style={{ fontSize: 12, margin: '6px 0 0', color: 'var(--text2)' }}>Press play when you start singing. Adjust the scroll speed to your band.</p>}
+
         </div>
         {/* Manual speed is only needed when there is no recording. */}
         {!hasRecording && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 14 }}>
-          <div style={{ background: 'var(--bg2)', borderRadius: 12, padding: '10px 14px', minWidth: 80 }}>
-            <span className="font-playfair" style={{ color: 'var(--gold)', fontSize: 26, fontWeight: 700, display: 'block', lineHeight: 1 }}>{bpm}</span>
-            <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--text3)' }}>BPM</span>
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button onClick={() => setBpm(b => Math.max(40, b - 1))} style={{ width: 32, height: 32, borderRadius: 8, background: 'var(--bg2)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text)' }}><Minus size={14} /></button>
-            <button onClick={() => setBpm(b => Math.min(200, b + 1))} style={{ width: 32, height: 32, borderRadius: 8, background: 'var(--bg2)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text)' }}><Plus size={14} /></button>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
           <div style={{ flex: 1 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
               <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text2)' }}>Scroll speed</span>
               <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)' }}>{multiplier.toFixed(1)}×</span>
             </div>
-            <input type="range" min="0.2" max="2" step="0.1" value={multiplier}
+            <input aria-label="Scroll speed" type="range" min="0.2" max="2" step="0.1" value={multiplier}
               onChange={e => setMultiplier(parseFloat(e.target.value))}
               style={{ accentColor: 'var(--accent)' }} />
           </div>
         </div>
         )}
 
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 6 }}>
           <button onClick={toggleScroll} aria-pressed={scrollPaused}
-            style={{ background: 'var(--bg2)', color: 'var(--text)', border: '1px solid var(--accent)', borderRadius: 10, padding: '10px 14px' }}>
+            style={{ background: 'var(--bg2)', color: 'var(--text)', border: '1px solid var(--accent)', borderRadius: 10, padding: '6px 10px', minHeight: 36, fontSize: 12 }}>
             {scrollPaused ? 'Resume scroll' : 'Pause scroll'}
           </button>
           {!guitarMode && isPlaying && startTime != null && <button onClick={handleScrollStart}
-            style={{ background: 'var(--bg2)', color: 'var(--text)', border: '1px solid var(--text2)', borderRadius: 10, padding: '10px 14px' }}>
+            style={{ background: 'var(--bg2)', color: 'var(--text)', border: '1px solid var(--text2)', borderRadius: 10, padding: '6px 10px', minHeight: 36, fontSize: 12 }}>
             Singing starts now
           </button>}
         </div>
 
         {/* Audio error */}
         {audioError && (
-          <p style={{ fontSize: 11, color: 'var(--danger)', textAlign: 'center', marginBottom: 10 }}>Could not load instrumental</p>
+          <p style={{ fontSize: 11, color: 'var(--danger)', textAlign: 'center', marginBottom: 6 }}>Could not load instrumental</p>
         )}
 
         {/* Transport */}
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <button onClick={handleRestart} aria-label="Restart"
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text2)' }}>
             <SkipBack size={24} />
           </button>
           <button aria-label={isPlaying ? 'Pause' : useYouTube && !ytReady ? 'Loading music' : 'Play'} disabled={useYouTube && !ytReady} onClick={() => setIsPlaying(p => !p)}
-            style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--accent)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 28px rgba(0,229,160,0.4)' }}>
-            {isPlaying ? <Pause size={26} color="#000" /> : <Play size={26} color="#000" fill="#000" />}
+            style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--accent)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 28px rgba(0,229,160,0.4)' }}>
+            {isPlaying ? <Pause size={20} color="#000" /> : <Play size={20} color="#000" fill="#000" />}
           </button>
           <button onClick={() => handleSkip(10)} aria-label="Skip forward 10 seconds"
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text2)' }}>
@@ -611,7 +606,7 @@ export default function SingMode() {
           {(useYouTube || hasAudio) && (
             <button onClick={toggleMute} aria-pressed={muted}
               aria-label={muted ? 'Unmute music' : 'Mute music'}
-              style={{ background: muted ? 'rgba(0,229,160,0.12)' : 'var(--bg2)', border: '1px solid var(--text3)', borderRadius: 10, padding: '10px 12px', cursor: 'pointer', color: muted ? 'var(--accent)' : 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              style={{ background: muted ? 'rgba(0,229,160,0.12)' : 'var(--bg2)', border: '1px solid var(--text3)', borderRadius: 10, padding: '6px 10px', minHeight: 36, fontSize: 12, cursor: 'pointer', color: muted ? 'var(--accent)' : 'var(--text)', display: 'flex', alignItems: 'center', gap: 6 }}>
               {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
               <span>{muted ? 'Unmute music' : 'Mute music'}</span>
             </button>

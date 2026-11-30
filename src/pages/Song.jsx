@@ -149,7 +149,7 @@ export default function Song() {
         </div>
       </div>
 
-      {/* Audio player — single MP3 fallback (most songs use the hidden YouTube instrumental in Sing Mode) */}
+      {/* Audio player — single MP3 fallback (videos play visibly in Sing Mode) */}
       {song.audio_url && (
         <div style={{ margin: '0 20px 16px', background: 'var(--bg1)', borderRadius: 18, padding: '16px 18px' }}>
           <audio key={song.audio_url} ref={audioRef} src={song.audio_url}
@@ -193,23 +193,6 @@ export default function Song() {
           </button>
         </div>
       )}
-
-      {/* Reference link — specific video if set, else a YouTube search for this song */}
-      {(() => {
-        const hasRef = !!song.reference_url
-        const href = hasRef
-          ? song.reference_url
-          : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${song.title} ${song.artist || ''} fijian`)}`
-        return (
-          <div style={{ margin: '0 20px 20px' }}>
-            <a href={href} target="_blank" rel="noopener noreferrer"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, width: '100%', background: 'rgba(255,0,0,0.1)', border: '1.5px solid rgba(255,0,0,0.4)', borderRadius: 14, color: '#ff4444', fontWeight: 700, fontSize: 14, padding: '13px', textDecoration: 'none' }}>
-              <ExternalLink size={18} />
-              {hasRef ? 'Listen to reference' : 'Find on YouTube'}
-            </a>
-          </div>
-        )
-      })()}
 
       {/* Artist social link */}
       {song.social_url && (() => {
