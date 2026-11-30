@@ -670,6 +670,7 @@ export default function Admin() {
               <LogOut size={18} color="var(--text2)" />
             </button>
           )}
+          <button onClick={() => nav('/admin/agents')} style={{ background: 'var(--bg2)', border: '1px solid var(--accent)', color: 'var(--accent)', borderRadius: 10, padding: '8px 12px', cursor: 'pointer' }}>Agent Jobs</button>
           <button onClick={() => nav('/upload')} title="Photograph a songbook page"
             style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg2)', border: '1px solid var(--accent)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Camera size={18} color="var(--accent)" />

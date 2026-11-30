@@ -34,6 +34,8 @@ export function backingTrack(song, view) {
 // zero is still valid in a line timing or a user's explicit vocal-start tap.
 export function vocalStart(song, track, override = null) {
   if (Number.isFinite(override) && override >= 0) return override
+  const approved = song?.vocal_starts?.[track]?.start_seconds
+  if (Number.isFinite(approved) && approved >= 0) return approved
   const timings = song?.line_timings || []
   if (timings[0]?.source_url && timings[0].source_url !== track) return null
   const intro = Number(song?.intro)

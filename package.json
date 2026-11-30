@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test": "node --experimental-vm-modules --test tests/*.test.js",
     "dev": "vite",
     "build": "vite build",
     "build:android": "vite build --mode android",
@@ -34,6 +35,7 @@
     "youtubei.js": "^17.2.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
     "@eslint/js": "^10.0.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",

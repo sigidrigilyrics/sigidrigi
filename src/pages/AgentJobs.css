@@ -1,0 +1,25 @@
+.agent-jobs { padding: 48px 20px 80px; color: var(--text); overflow-wrap: anywhere; }
+.agent-jobs h1 { font-size: 30px; margin: 20px 0 12px; }
+.agent-jobs h2 { font-size: 22px; margin: 0 0 12px; }
+.agent-jobs h3 { font-size: 17px; margin: 12px 0; }
+.agent-jobs p { margin: 10px 0; line-height: 1.6; }
+.agent-panel { padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg2); margin: 20px 0; }
+.agent-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.agent-jobs label { display: block; margin: 14px 0; }
+.agent-jobs input:not([type=checkbox]), .agent-jobs select, .agent-jobs textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font: inherit; }
+.agent-jobs button { padding: 11px 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); cursor: pointer; font: inherit; }
+.agent-jobs button:disabled { opacity: .45; cursor: not-allowed; }
+.agent-jobs button.agent-primary { background: var(--accent); color: #000; font-weight: 700; }
+.agent-error { color: var(--danger); }
+.agent-warning { color: var(--gold); }
+.agent-muted { color: var(--text2); font-size: 13px; }
+.agent-photo { display: block; max-height: 480px; max-width: 100%; margin: 16px auto; object-fit: contain; }
+.agent-jobs audio { display: block; width: 100%; margin: 16px 0; }
+.agent-status { padding: 5px 10px; background: var(--bg); border-radius: 20px; font-size: 13px; }
+.agent-status-needs_review { color: var(--gold); }
+.agent-status-completed { color: var(--accent); }
+.agent-status-failed { color: var(--danger); }
+.agent-finding { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.agent-jobs ul, .agent-jobs ol { padding-left: 24px; }
+.agent-jobs pre { font-size: 12px; white-space: pre-wrap; }
+.agent-jobs a { color: var(--accent); }

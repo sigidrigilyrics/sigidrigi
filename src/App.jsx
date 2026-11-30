@@ -19,6 +19,7 @@ import BottomTabBar from './components/BottomTabBar'
 
 const Upload = lazy(() => import('./pages/Upload'))
 const Admin = lazy(() => import('./pages/Admin'))
+const AgentJobs = lazy(() => import('./pages/AgentJobs'))
 const LyricSync = lazy(() => import('./pages/LyricSync'))
 const TapSync = lazy(() => import('./pages/TapSync'))
 
@@ -134,6 +135,7 @@ function Layout() {
         <Route path="/favorites" element={<Favorites />} />
         <Route path="/upload" element={<Upload />} />
         <Route path="/admin" element={<Admin />} />
+        <Route path="/admin/agents" element={<AgentJobs />} />
         <Route path="/lyric-sync" element={<LyricSync />} />
         <Route path="/tap-sync/:id" element={<TapSync />} />
         <Route path="/artists" element={<Artists />} />

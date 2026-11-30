@@ -72,6 +72,13 @@ test('scroll waits for usable media duration instead of guessing a speed', () =>
   }
 })
 
+test('approved agent start applies only to its recording and manual override still wins', () => {
+  const song = { vocal_starts: { reference: { start_seconds: 24 } } }
+  assert.equal(vocalStart(song, 'reference'), 24)
+  assert.equal(vocalStart(song, 'karaoke'), null)
+  assert.equal(vocalStart(song, 'reference', 30), 30)
+})
+
 test('buffering does not advance the sheet and seeking back restores its position', () => {
   assert.deepEqual([120, 120, 120, 30].map(t => scrollFraction(t, 30, 210)), [0.5, 0.5, 0.5, 0])
 })
