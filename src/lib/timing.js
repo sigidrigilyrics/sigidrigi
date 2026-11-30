@@ -16,6 +16,12 @@ export function activeLyricLine(timings, lines, time) {
 }
 export const isLyricHeading = line => /^(verse|chorus|bridge|outro|pre-?chorus|intro|hook|\[)/i.test(line.trim())
 
+// Independent guitar scroll: only advance for active time supplied by the caller.
+// Also used for seeking, so a skip has the same distance as normal playback.
+export function guitarScrollPosition(position, seconds, pixelsPerSecond, maxScroll) {
+  return Math.max(0, Math.min(Math.max(0, maxScroll), position + seconds * pixelsPerSecond))
+}
+
 export function sungLineIndices(lines) {
   return lines.map((line, index) => isLyricHeading(line) ? -1 : index).filter(index => index >= 0)
 }

@@ -1,4 +1,4 @@
-// YouTube IFrame Player API helpers — used to play a hidden instrumental track
+// YouTube IFrame Player API helpers — used to play a visible video
 // in Sing Mode, synced to the scrolling lyrics via the player's currentTime.
 
 // Extract the 11-char video ID from a real YouTube URL.

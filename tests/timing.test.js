@@ -1,6 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { activeLyricLine, completedTaps, backingTrack, vocalStart, scrollFraction } from '../src/lib/timing.js'
+import { activeLyricLine, completedTaps, backingTrack, vocalStart, scrollFraction, guitarScrollPosition } from '../src/lib/timing.js'
+
+test('guitar scroll holds without active time and resumes at its reading position', () => {
+  assert.equal(guitarScrollPosition(120, 0, 20, 1000), 120)
+  assert.equal(guitarScrollPosition(120, 2, 20, 1000), 160)
+  assert.equal(guitarScrollPosition(160, 2, 40, 1000), 240)
+})
+
+test('guitar seeking matches playback distance and stops at either end', () => {
+  assert.equal(guitarScrollPosition(120, 10, 20, 1000), 320)
+  assert.equal(guitarScrollPosition(120, -10, 20, 1000), 0)
+  assert.equal(guitarScrollPosition(990, 10, 20, 1000), 1000)
+  assert.equal(guitarScrollPosition(0, 10, 20, 0), 0)
+})
 
 const lines = ['VERSE 1', 'First line', 'CHORUS', 'Repeat', 'VERSE 2', 'Another line', 'CHORUS', 'Repeat']
 const timings = [

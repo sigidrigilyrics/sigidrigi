@@ -6,7 +6,7 @@ import { pushRecent } from '../lib/recent'
 import { getYouTubeId, loadYouTubeAPI } from '../lib/youtube'
 import { useMembership, canAccess, LOCK_CONTENT } from '../lib/membership'
 import LoadingScreen from '../components/LoadingScreen'
-import { activeLyricLine, backingTrack, vocalStart, scrollFraction } from '../lib/timing'
+import { activeLyricLine, backingTrack, vocalStart, scrollFraction, guitarScrollPosition } from '../lib/timing'
 import { useAdUnlock } from '../lib/adUnlock'
 
 const isHeaderLine = (line) => /^(verse|chorus|bridge|outro|pre-?chorus|intro|hook|\[)/i.test(line.trim())
@@ -18,6 +18,7 @@ export default function SingMode() {
   const [loading, setLoading] = useState(() => !findCachedSong(id))
   const [error, setError] = useState(null)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [guitarMode, setGuitarMode] = useState(true)
   const [bpm, setBpm] = useState(72)
   const [multiplier, setMultiplier] = useState(0.6)
   const [currentLine, setCurrentLine] = useState(-1)
@@ -75,16 +76,17 @@ export default function SingMode() {
   // ORIGINAL (reference_url — the guide the band follows); Karaoke plays the
   // karaoke/instrumental track. Each falls back to the other when missing.
   const activeYtUrl = backingTrack(song, view)
-  const ytId = getYouTubeId(activeYtUrl)
+  const ytId = guitarMode ? null : getYouTubeId(activeYtUrl)
   const useYouTube = !!ytId && !ytFailed
-  const actualTrack = useYouTube ? activeYtUrl : song?.audio_url || activeYtUrl
-  const startTime = vocalStart(song, actualTrack, vocalOverride)
+  const actualTrack = guitarMode ? 'guitar' : useYouTube ? activeYtUrl : song?.audio_url || activeYtUrl
+  const startTime = guitarMode ? 0 : vocalStart(song, actualTrack, vocalOverride)
 
   // A new song/recording must not inherit a previous track's start or scroll hold.
   useEffect(() => {
     // Synchronize playback state with a changed external media source.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsPlaying(false)
+    setAudioError(false)
     let savedStart = null
     try {
       const saved = localStorage.getItem(`vocal_start:${id}:${actualTrack}`)
@@ -101,7 +103,7 @@ export default function SingMode() {
     if (scrollRef.current) scrollRef.current.scrollTop = 0
   }, [id, actualTrack])
 
-  // The hidden #yt-player div only mounts once the main UI renders (past the loading
+  // The visible #yt-player div only mounts once the main UI renders (past the loading
   // gate below). If we create the player while <Loading> is still showing, it targets a
   // missing element, onReady never fires, and the backing track silently never plays —
   // exactly what broke once the gate also began waiting on the membership lookup. Gate
@@ -130,9 +132,10 @@ export default function SingMode() {
     return () => { cancelled = true; if (rafRef.current) cancelAnimationFrame(rafRef.current) }
   }, [id])
 
-  // Hidden YouTube instrumental player — created when the song has a valid instrumental_url
+  // Visible YouTube player — never created in guitar mode.
   // AND the container div is actually on screen (contentReady), never before.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setYtFailed(false) // a failed track in one view must not block the other view's track
     if (!ytId || !contentReady) { setYtReady(false); return }
     let player
@@ -141,20 +144,23 @@ export default function SingMode() {
       if (cancelled) return
       player = new YT.Player('yt-player', {
         videoId: ytId,
-        playerVars: { controls: 0, playsinline: 1, rel: 0, modestbranding: 1 },
+        width: '100%', height: '100%',
+        playerVars: { controls: 1, playsinline: 1, rel: 0 },
         events: {
           onReady: () => {
+            if (cancelled) return
             ytPlayerRef.current = player
             // Player recreates on view toggle — keep the user's mute choice
             if (mutedRef.current) { try { player.mute() } catch { /* not ready */ } }
             setYtReady(true)
           },
           onStateChange: (e) => {
+            if (cancelled) return
             if (e.data === YT.PlayerState.PLAYING) setIsPlaying(true)
             else if (e.data === YT.PlayerState.PAUSED) setIsPlaying(false)
             else if (e.data === YT.PlayerState.ENDED) setIsPlaying(false)
           },
-          onError: () => { setYtFailed(true); setAudioError(!!song?.audio_url === false) },
+          onError: () => { if (!cancelled) { setIsPlaying(false); setYtFailed(true); setAudioError(!song?.audio_url) } },
         },
       })
     }).catch(() => { if (!cancelled) { setYtFailed(true); setAudioError(!song?.audio_url) } })
@@ -232,15 +238,15 @@ export default function SingMode() {
       }
       playbackTimeRef.current = t
       // Never advance lyrics on a wall clock while a real track is loading.
-      if ((useYouTube || s?.audio_url) && !haveAudioTime) {
+      if (!guitarMode && (useYouTube || s?.audio_url) && !haveAudioTime) {
         rafRef.current = requestAnimationFrame(step)
         return
       }
 
-      const lineTimings = vocalOverride == null ? s?.line_timings : null
+      const lineTimings = !guitarMode && vocalOverride == null ? s?.line_timings : null
       const hasLineTimings = lineTimings && Array.isArray(lineTimings) && lineTimings.length > 0
       const el = scrollRef.current
-      const start = vocalStart(original, actualTrack, vocalOverride)
+      const start = guitarMode ? 0 : vocalStart(original, actualTrack, vocalOverride)
       // An unmeasured intro never defaults to zero. A hold also leaves manual
       // scrolling untouched until the reader explicitly resumes.
       if (!el || scrollPausedRef.current || start == null) {
@@ -254,7 +260,7 @@ export default function SingMode() {
       } else if (view === 'karaoke' && hasLineTimings && !resumeAnchorRef.current) {
         const activeLine = activeLyricLine(lineTimings, lines, t)
         const target = el.querySelector(`[data-lyric-line="${activeLine}"]`)
-        const targetScroll = target ? Math.max(0, target.offsetTop - 180) : 0
+        const targetScroll = target ? Math.max(0, target.offsetTop - Math.min(80, el.clientHeight / 3)) : 0
         scrollPosRef.current = targetScroll
         el.scrollTop = targetScroll
         setCurrentLine(activeLine)
@@ -268,11 +274,12 @@ export default function SingMode() {
           }
         } else {
           // No recording: manual band practice retains its adjustable speed.
-          scrollPosRef.current = Math.min(maxScroll, scrollPosRef.current + scrollSpeed * dt)
+          scrollPosRef.current = guitarScrollPosition(scrollPosRef.current, dt, scrollSpeed, maxScroll)
           el.scrollTop = scrollPosRef.current
+          if (scrollPosRef.current >= maxScroll) { setIsPlaying(false); return }
         }
         const nodes = [...el.querySelectorAll('[data-lyric-line]')]
-        const active = nodes.filter(node => node.offsetTop <= el.scrollTop + 180 &&
+        const active = nodes.filter(node => node.offsetTop <= el.scrollTop + Math.min(80, el.clientHeight / 3) &&
           !isHeaderLine(lines[Number(node.dataset.lyricLine)]))
         setCurrentLine(active.length ? Number(active[active.length - 1].dataset.lyricLine) : -1)
       }
@@ -280,7 +287,7 @@ export default function SingMode() {
     }
     rafRef.current = requestAnimationFrame(step)
     return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current) }
-  }, [isPlaying, bpm, multiplier, useYouTube, view, lines, actualTrack, vocalOverride])
+  }, [isPlaying, bpm, multiplier, useYouTube, view, lines, actualTrack, vocalOverride, guitarMode])
 
   // Auto-hide controls when playing, show when paused or tapped
   useEffect(() => {
@@ -288,6 +295,7 @@ export default function SingMode() {
       hideTimerRef.current = setTimeout(() => setShowControls(false), 2000)
     } else {
       clearTimeout(hideTimerRef.current)
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setShowControls(true)
     }
     return () => clearTimeout(hideTimerRef.current)
@@ -377,8 +385,13 @@ export default function SingMode() {
     } else if (audioRef.current && audioRef.current.src) {
       audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime + seconds)
     } else {
-      // BPM-only mode: shifting the start time changes elapsed time
       elapsedRef.current = Math.max(0, elapsedRef.current + seconds)
+      const el = scrollRef.current
+      if (el) {
+        scrollPosRef.current = guitarScrollPosition(el.scrollTop, seconds,
+          (bpm / 60) * lineHeight * 0.5 * multiplier, el.scrollHeight - el.clientHeight)
+        el.scrollTop = scrollPosRef.current
+      }
     }
   }
 
@@ -386,7 +399,7 @@ export default function SingMode() {
   if (error) return <div style={{ padding: 20, background: '#070707', color: 'var(--danger)', height: '100vh' }}>{error}</div>
   if (!song) return null
 
-  const activeAudioUrl = song.audio_url
+  const activeAudioUrl = guitarMode ? null : song.audio_url
   const hasAudio = !!activeAudioUrl
 
   // Which lines sit inside a chorus (for the sheet view's subtle tint)
@@ -403,22 +416,22 @@ export default function SingMode() {
   const hasRecording = useYouTube || hasAudio
 
   return (
-    <div onClick={handleScreenTap} style={{ background: '#070707', height: '100vh', position: 'relative', overflow: 'hidden' }}>
+    <div onClick={handleScreenTap} style={{ background: '#070707', height: '100dvh', position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       {/* Hidden audio element — plays MP3 instrumental in sync with scroll (when no YouTube) */}
       {!useYouTube && hasAudio && (
         <audio key={activeAudioUrl} ref={audioRef} src={activeAudioUrl} muted={muted}
           onEnded={() => setIsPlaying(false)} onError={() => { setAudioError(true); setIsPlaying(false) }} preload="auto" />
       )}
 
-      {/* Hidden YouTube instrumental player — off-screen, audio only */}
+      {/* Always visible, interactive video. Never fades with the transport controls. */}
       {useYouTube && (
-        <div style={{ position: 'absolute', top: -9999, left: -9999, width: 240, height: 135, opacity: 0, pointerEvents: 'none', overflow: 'hidden' }}>
+        <div style={{ position: 'relative', order: 1, height: 200, flexShrink: 0, zIndex: 10, background: '#000' }}>
           <div id="yt-player" />
         </div>
       )}
 
       {/* Header */}
-      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '52px 20px 20px', background: 'linear-gradient(to bottom, rgba(7,7,7,0.9), transparent)', opacity: showControls ? 1 : 0, transition: 'opacity 0.4s ease', pointerEvents: showControls ? 'auto' : 'none' }}>
+      <div style={{ position: 'relative', order: 0, flexShrink: 0, zIndex: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 16px', background: 'linear-gradient(to bottom, rgba(7,7,7,0.9), transparent)', opacity: showControls ? 1 : 0, transition: 'opacity 0.4s ease', pointerEvents: showControls ? 'auto' : 'none' }}>
         <button onClick={() => nav(-1)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text2)', display: 'flex', alignItems: 'center', gap: 6 }}>
           <X size={20} />
         </button>
@@ -455,7 +468,7 @@ export default function SingMode() {
 
       {/* Key — ALWAYS visible (independent of the auto-hiding controls) so the band never guesses */}
       {song.song_key && (
-        <div style={{ position: 'absolute', top: 104, right: 16, zIndex: 25, pointerEvents: 'none' }}>
+        <div style={{ position: 'absolute', top: useYouTube ? 270 : 75, right: 16, zIndex: 5, pointerEvents: 'none' }}>
           <span style={{ background: 'rgba(7,7,7,0.8)', border: '1px solid rgba(255,184,0,0.55)', borderRadius: 999, color: 'var(--gold)', fontSize: 12.5, fontWeight: 800, letterSpacing: '0.06em', padding: '6px 14px' }}>
             KEY {song.song_key}
           </span>
@@ -465,8 +478,8 @@ export default function SingMode() {
       {/* Lyrics scroll */}
       <div ref={scrollRef}
         onPointerDown={holdScroll} onWheel={holdScroll}
-        style={{ position: 'absolute', inset: 0, overflowY: 'auto', padding: '20px 20px 20px', textAlign: 'center', touchAction: 'pan-y' }}>
-        <div style={{ height: 180 }} />
+        style={{ position: 'relative', order: 2, flex: 1, minHeight: 0, overflowY: 'auto', padding: '20px', textAlign: 'center', touchAction: 'pan-y' }}>
+        <div style={{ height: useYouTube ? 25 : 60 }} />
         {lines.map((line, i) => {
           const isCurrent = i === currentLine
           const isNext = i === currentLine + 1
@@ -519,7 +532,7 @@ export default function SingMode() {
             with a fixed 200px tail, scrollTop clamps a screenful early and the
             final verse freezes half-hidden behind the controls dock. The sheet
             keeps a short tail so the song ends with lyrics still on screen. */}
-        <div style={{ height: view === 'sheet' ? 300 : 'calc(100vh - 232px)' }} />
+        <div style={{ height: view === 'sheet' ? 80 : 'calc(100% - 80px)' }} />
       </div>
 
       {/* Tap to start scroll — shown when playing, no intro/timings set, scroll not yet started */}
@@ -533,7 +546,15 @@ export default function SingMode() {
       )}
 
       {/* Control dock */}
-      <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 20, background: 'linear-gradient(to top, rgba(7,7,7,0.98) 70%, transparent)', padding: '30px 20px 36px' }}>
+      <div style={{ position: 'relative', order: 3, flexShrink: 0, zIndex: 20, background: 'linear-gradient(to top, rgba(7,7,7,0.98) 70%, transparent)', padding: '12px 16px 16px' }}>
+        <div style={{ textAlign: 'center', marginBottom: 10 }}>
+          <button disabled={guitarMode && !getYouTubeId(activeYtUrl) && !song.audio_url}
+            onClick={() => { setIsPlaying(false); setGuitarMode(value => !value) }}
+            style={{ background: 'var(--bg2)', color: 'var(--accent)', border: '1px solid var(--accent)', borderRadius: 10, padding: '8px 14px' }}>
+            {guitarMode ? (getYouTubeId(activeYtUrl) || song.audio_url ? 'Play recording' : 'No recording available') : 'Guitar only — no recording'}
+          </button>
+          {guitarMode && <p style={{ fontSize: 12, margin: '6px 0 0', color: 'var(--text2)' }}>Press play when you start singing. Adjust the scroll speed to your band.</p>}
+        </div>
         {/* Manual speed is only needed when there is no recording. */}
         {!hasRecording && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 14 }}>
@@ -562,7 +583,7 @@ export default function SingMode() {
             style={{ background: 'var(--bg2)', color: 'var(--text)', border: '1px solid var(--accent)', borderRadius: 10, padding: '10px 14px' }}>
             {scrollPaused ? 'Resume scroll' : 'Pause scroll'}
           </button>
-          {isPlaying && startTime != null && <button onClick={handleScrollStart}
+          {!guitarMode && isPlaying && startTime != null && <button onClick={handleScrollStart}
             style={{ background: 'var(--bg2)', color: 'var(--text)', border: '1px solid var(--text2)', borderRadius: 10, padding: '10px 14px' }}>
             Singing starts now
           </button>}
