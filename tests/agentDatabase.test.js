@@ -49,7 +49,15 @@ before(async () => {
     grant select,insert on storage.objects to authenticated;
     insert into auth.users values ('${editor}','editor@example.test'),('${visitor}','visitor@example.test');
     insert into public.admins values ('editor@example.test','editor');
+    grant select,insert,update,delete on public.admins,public.songs to anon,authenticated;
+    alter table public.admins enable row level security;
+    alter table public.songs enable row level security;
+    create policy "read admins" on public.admins for select using (true);
+    create policy "write admins" on public.admins for all using (true) with check (true);
+    create policy "public read songs" on public.songs for select using (true);
+    create policy "anon write songs" on public.songs for all using (true) with check (true);
   `)
+  await db.exec(await readFile(new URL('../supabase/migrations/202611300000_editor_access.sql', import.meta.url), 'utf8'))
   await db.exec(await readFile(new URL('../supabase/migrations/202611300001_agent_jobs.sql', import.meta.url), 'utf8'))
 })
 beforeEach(async () => {
@@ -59,6 +67,20 @@ beforeEach(async () => {
   await as('authenticated')
 })
 after(async () => { await db?.close() })
+
+test('public song reads remain available but visitors cannot write songs or grant themselves editor access', async () => {
+  await as('anon', visitor)
+  assert.equal((await db.query('select * from public.songs')).rows.length, 1)
+  await assert.rejects(db.query("insert into public.admins values('visitor@example.test','admin')"), /permission denied/)
+  await assert.rejects(db.query("delete from public.songs"), /permission denied/)
+  await as('authenticated', visitor)
+  await assert.rejects(db.query("insert into public.admins values('visitor@example.test','admin')"), /row-level security/)
+  await assert.rejects(db.query("insert into public.songs(title,lyrics) values('Bad','Bad')"), /row-level security/)
+  assert.equal((await db.query("update public.songs set title='Bad' returning id")).rows.length, 0)
+  await as('authenticated')
+  assert.equal((await db.query("update public.songs set title='Editor correction' returning id")).rows.length, 1)
+  assert.equal((await db.query("update public.admins set role='admin' returning email")).rows.length, 0)
+})
 
 test('visitors cannot read jobs, upload files, enqueue, approve, or impersonate the worker', async () => {
   const id = await enqueue()

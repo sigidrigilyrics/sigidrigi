@@ -12,7 +12,7 @@ The page shows queued, running, needs review, completed, failed and cancelled jo
 
 ## Deploy in order
 
-1. Back up the database and test `supabase/migrations/202611300001_agent_jobs.sql` against a staging copy. It expects the existing `songs`, `admins`, Supabase Auth and Storage schema. The automated database tests use a minimal compatible fixture, not a copy of production policies.
+1. Back up the database and test both migrations in filename order: `202611300000_editor_access.sql`, then `202611300001_agent_jobs.sql`. The first replaces the permissive write policies discovered in the live database with editor-only song/media changes and admin-only role changes. Public song reads and existing admin-read policies are retained for compatibility. These expect the existing `songs`, `admins`, Supabase Auth and Storage schema. The automated database tests reproduce the permissive song/admin policies and verify their removal.
 2. Verify existing Storage policies do not grant broad public access to the new **private** `agent-inputs` bucket. Editor access is based on the signed-in email's `admin`/`editor` role in `admins`. Verify with an ordinary signed-in account as well as an editor. Source uploads are immutable through this feature.
 3. Apply the migration once to the intended project, then deploy the application changes. No migration is run by the frontend or worker. Existing songs are not backfilled or rewritten.
 4. Configure repository Actions secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `OPENAI_API_KEY`. The service-role and provider keys belong only in the worker, never in Vite variables, client bundles, or chat. They must point to the same Supabase project used by the app.
